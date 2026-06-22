@@ -1,0 +1,378 @@
+
+<h2 class="sr-only">CoffeeChatMaxx — MBA consulting recruiting tracker prototype</h2>
+<div id="root" style="font-size:14px;"></div>
+<script>
+const TEAL='#1D9E75',TEAL_BG='#E1F5EE',TEAL_TEXT='#085041',TEAL_BORDER='#9FE1CB';
+const PALETTES=[
+  {dot:'#1D9E75',bg:'#E1F5EE',text:'#085041'},
+  {dot:'#378ADD',bg:'#E6F1FB',text:'#0C447C'},
+  {dot:'#7F77DD',bg:'#EEEDFE',text:'#3C3489'},
+  {dot:'#BA7517',bg:'#FAEEDA',text:'#633806'},
+  {dot:'#D85A30',bg:'#FAECE7',text:'#712B13'},
+  {dot:'#D4537E',bg:'#FBEAF0',text:'#72243E'},
+];
+const STATUS={
+  upcoming:{label:'Upcoming',bg:'#E1F5EE',color:'#085041'},
+  completed:{label:'Completed',bg:'#EAF3DE',color:'#27500A'},
+  missed:{label:'Missed',bg:'#FCEBEB',color:'#791F1F'},
+};
+const DEFAULT_FIRMS=['McKinsey & Company','BCG','Bain & Company','Deloitte S&O','Strategy& (PwC)','Oliver Wyman','Kearney','LEK Consulting','Roland Berger','Accenture Strategy'];
+const STATUSES=['upcoming','completed','missed'];
+
+let S={
+  phase:'onboarding',firms:[],events:[],pending:[],nid:1,
+  view:'inbox',firmId:null,tab:'chats',detailId:null,
+  onbAll:[...DEFAULT_FIRMS],onbSel:new Set(['BCG','Bain & Company','McKinsey & Company']),
+  showAddFirm:false,addEntry:null,
+};
+let _asTimer=null;
+
+const pal=f=>PALETTES[f.colorIdx%PALETTES.length];
+const fid=n=>n.toLowerCase().replace(/[^a-z0-9]/g,'-').replace(/-+/g,'-');
+const nid=()=>S.nid++;
+const fdate=d=>{if(!d)return'—';return new Date(d+'T00:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});};
+const badge=s=>{const st=STATUS[s]||STATUS.upcoming;return`<span style="font-size:11px;background:${st.bg};color:${st.color};padding:2px 8px;border-radius:20px;white-space:nowrap;">${st.label}</span>`;};
+const card=`background:var(--color-background-primary);border:0.5px solid var(--color-border-tertiary);border-radius:var(--border-radius-lg);padding:1.25rem;margin-bottom:1rem;`;
+const seclabel=`font-size:10px;color:var(--color-text-tertiary);text-transform:uppercase;letter-spacing:0.06em;display:block;margin-bottom:8px;`;
+
+function mkEvent(extra){return{notes:'',transcript:'',summary:'',thankYouEmailSubject:'',thankYouEmailBody:'',thankYouLinkedIn:'',homeworkDone:false,thankYouSent:false,status:'upcoming',...extra};}
+
+function syncDetail(){
+  if(S.detailId==null)return;
+  const ev=S.events.find(e=>e.id===S.detailId);if(!ev)return;
+  [['n-detail','notes'],['tr-inp','transcript'],['sm-inp','summary'],
+   ['ty-email-subj','thankYouEmailSubject'],['ty-email-body','thankYouEmailBody'],
+   ['ty-li-out','thankYouLinkedIn']].forEach(([id,key])=>{
+    const el=document.getElementById(id);if(el)ev[key]=el.value;
+  });
+}
+function autoSave(){
+  clearTimeout(_asTimer);
+  _asTimer=setTimeout(()=>{
+    syncDetail();
+    const ind=document.getElementById('as-ind');
+    if(ind){ind.textContent='Saved';setTimeout(()=>{if(ind)ind.textContent='';},2000);}
+  },800);
+}
+function saveInd(){const ind=document.getElementById('as-ind');if(ind){ind.textContent='Saved';setTimeout(()=>{if(ind)ind.textContent='';},2000);}}
+
+function render(){document.getElementById('root').innerHTML=S.phase==='onboarding'?renderOnboarding():renderApp();}
+function rerender(){syncDetail();render();}
+function remain(){syncDetail();const m=document.getElementById('main-area');if(m)m.innerHTML=renderMain();}
+
+function renderOnboarding(){
+  const pills=S.onbAll.map(f=>{const sel=S.onbSel.has(f);return`<button onclick="obToggle('${f.replace(/'/g,'&#39;').replace(/"/g,'&quot;')}')" style="font-size:13px;padding:7px 16px;border-radius:24px;cursor:pointer;background:${sel?TEAL_BG:'transparent'};color:${sel?TEAL_TEXT:'var(--color-text-secondary)'};border:0.5px solid ${sel?TEAL_BORDER:'var(--color-border-secondary)'};">${f}</button>`;}).join('');
+  return`<div style="min-height:580px;display:flex;align-items:center;justify-content:center;background:var(--color-background-tertiary);padding:2rem;">
+  <div style="width:100%;max-width:480px;">
+    <div style="text-align:center;margin-bottom:1.75rem;">
+      <div style="font-size:13px;font-weight:500;letter-spacing:0.08em;color:${TEAL};margin-bottom:6px;">COFFEECHATMAXX</div>
+      <div style="font-size:22px;font-weight:500;color:var(--color-text-primary);margin-bottom:6px;">Your MBA recruiting command center</div>
+      <div style="font-size:13px;color:var(--color-text-secondary);">Track notes for all your events and coffee chats in one place.</div>
+    </div>
+    <div style="${card}">
+      <div style="font-size:13px;font-weight:500;color:var(--color-text-primary);margin-bottom:4px;">Which firms are you recruiting for?</div>
+      <div style="font-size:12px;color:var(--color-text-secondary);margin-bottom:12px;">Tap to select or deselect.</div>
+      <div style="display:flex;flex-wrap:wrap;gap:7px;margin-bottom:1rem;">${pills}</div>
+      <div style="display:flex;gap:8px;margin-bottom:1.25rem;"><input type="text" id="ob-custom" placeholder="Add another firm..." style="flex:1;font-size:13px;" onkeydown="if(event.key==='Enter')obCustom()"/><button onclick="obCustom()" style="font-size:12px;padding:5px 12px;cursor:pointer;">Add</button></div>
+      <button onclick="obComplete()" style="width:100%;padding:10px;font-size:14px;cursor:pointer;background:${TEAL};color:white;border:none;border-radius:var(--border-radius-md);">Get started →</button>
+    </div>
+  </div></div>`;
+}
+function obToggle(name){S.onbSel.has(name)?S.onbSel.delete(name):S.onbSel.add(name);rerender();}
+function obCustom(){const i=document.getElementById('ob-custom');if(!i||!i.value.trim())return;const name=i.value.trim();if(!S.onbAll.includes(name))S.onbAll.push(name);S.onbSel.add(name);i.value='';rerender();}
+function obComplete(){
+  const names=S.onbSel.size?[...S.onbSel]:['BCG','Bain & Company','McKinsey & Company'];
+  names.forEach((name,i)=>{
+    const id=fid(name);S.firms.push({id,name,colorIdx:i});
+    if(name.toLowerCase().includes('bain'))seedBain(id);
+    else if(name==='BCG')S.pending.push({id:'p-demo',firmId:id,firmName:name,kind:'chat',name:'Alex Kim',contactTitle:'Associate',date:'2026-07-10',link:'',isNewFirm:false});
+    else if(name.toLowerCase().includes('mckinsey'))S.events.push(mkEvent({id:nid(),firmId:id,kind:'event',name:'McKinsey Discovery Day',date:'2026-07-15'}));
+  });
+  S.phase='app';S.view=S.firms[0]?S.firms[0].id:'inbox';S.tab='chats';rerender();
+}
+function seedBain(bid){
+  [{name:'ExperienceBain Recruiting',date:'2026-08-05'},{name:'ExperienceBain Casing 101',date:'2026-07-09'},
+   {name:'Bain: Austin',date:'2026-06-24'},{name:'Bain: AI Case Spotlights',date:'2026-06-23'},
+   {name:'Bain: SF',date:'2026-06-19',status:'missed'},
+   {name:'ExperienceBain Staffing',date:'2026-06-09',status:'completed',notes:'Program Manager overview. Good info on staffing process.'},
+   {name:'ExperienceBain Kickoff',date:'2026-06-03',status:'completed',notes:'Intro to program structure and key contacts.'},
+  ].forEach(e=>S.events.push(mkEvent({id:nid(),firmId:bid,kind:'event',name:e.name,date:e.date,status:e.status||'upcoming',notes:e.notes||''})));
+  S.events.push(mkEvent({
+    id:nid(),firmId:bid,kind:'chat',name:'Cabell Jones',contactTitle:'Kellogg OCR, ExperienceBain',
+    email:'Cabell.Jones@Bain.com',date:'2026-06-18',status:'completed',homeworkDone:true,link:'',
+    notes:`Coffee Chat Summary — Cabell Jones, Bain\n\nAbout Cabell\n• OCR for the Experience Bain program; consultant at Bain and Darden graduate\n• Based in Atlanta office, previously at Capital One\n\nWhy consulting\n• Drawn to fast-paced culture and broad business acumen\n\nPractice Area\n• Largely generalist — good for career switchers\n• ~600 people in Atlanta office, close-knit culture\n\nKey Takeaways\n• Strong generalist culture, excellent for career switchers\n\nFollow-ups\n• Connect on LinkedIn\n• Ask about case prep resources`,
+  }));
+}
+
+function renderApp(){
+  const pc=S.pending.length;
+  return`<div style="display:flex;min-height:580px;">
+  <div style="width:164px;flex-shrink:0;border-right:0.5px solid var(--color-border-tertiary);background:var(--color-background-primary);display:flex;flex-direction:column;padding:0.875rem 8px;">
+    <div style="padding:0 8px 0.875rem;margin-bottom:6px;border-bottom:0.5px solid var(--color-border-tertiary);"><div style="font-size:11px;font-weight:500;letter-spacing:0.08em;color:${TEAL};">COFFEECHATMAXX</div></div>
+    ${navItem('inbox','inbox','Inbox',pc>0?`<span style="margin-left:auto;background:${TEAL};color:white;font-size:10px;font-weight:500;padding:1px 5px;border-radius:10px;">${pc}</span>`:'')}
+    <div style="font-size:10px;color:var(--color-text-tertiary);letter-spacing:0.06em;text-transform:uppercase;padding:10px 8px 5px;">Firms</div>
+    ${S.firms.map(f=>{const p=pal(f),a=S.view===f.id,short=f.name.replace(' & Company','').replace(' Consulting','').replace('McKinsey & Company','McKinsey');return`<div onclick="goFirm('${f.id}')" style="display:flex;align-items:center;gap:7px;padding:6px 8px;border-radius:var(--border-radius-md);cursor:pointer;font-size:13px;color:${a?'var(--color-text-primary)':'var(--color-text-secondary)'};background:${a?'var(--color-background-secondary)':'transparent'};font-weight:${a?'500':'400'};margin-bottom:2px;overflow:hidden;"><span style="width:7px;height:7px;border-radius:50%;background:${p.dot};flex-shrink:0;"></span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${short}</span></div>`;}).join('')}
+    ${S.showAddFirm
+      ?`<div style="padding:5px 8px;margin-top:4px;"><input type="text" id="af-inp" placeholder="Firm name" style="width:100%;font-size:12px;margin-bottom:5px;" onkeydown="if(event.key==='Enter')addFirmDo()"/><div style="display:flex;gap:4px;"><button onclick="addFirmDo()" style="font-size:11px;padding:3px 8px;cursor:pointer;background:${TEAL};color:white;border:none;border-radius:var(--border-radius-md);">Add</button><button onclick="S.showAddFirm=false;rerender()" style="font-size:11px;padding:3px 7px;cursor:pointer;">Cancel</button></div></div>`
+      :`<div onclick="S.showAddFirm=true;rerender()" style="display:flex;align-items:center;gap:6px;padding:6px 8px;cursor:pointer;font-size:12px;color:var(--color-text-tertiary);margin-top:2px;"><i class="ti ti-plus" aria-hidden="true" style="font-size:13px;"></i> Add firm</div>`}
+  </div>
+  <div id="main-area" style="flex:1;min-width:0;background:var(--color-background-tertiary);">${renderMain()}</div>
+</div>`;
+}
+function navItem(view,icon,label,extra){const a=S.view===view;return`<div onclick="goView('${view}')" style="display:flex;align-items:center;gap:7px;padding:6px 8px;border-radius:var(--border-radius-md);cursor:pointer;font-size:13px;color:${a?'var(--color-text-primary)':'var(--color-text-secondary)'};background:${a?'var(--color-background-secondary)':'transparent'};font-weight:${a?'500':'400'};margin-bottom:2px;"><i class="ti ti-${icon}" aria-hidden="true" style="font-size:15px;"></i>${label}${extra}</div>`;}
+
+function renderMain(){
+  if(S.view==='inbox')return renderInbox();
+  if(S.detailId!=null)return renderDetail(S.detailId);
+  return renderFirmHub(S.view);
+}
+
+function renderInbox(){
+  return`<div style="padding:1.5rem;max-width:600px;">
+  <div style="font-size:18px;font-weight:500;color:var(--color-text-primary);margin-bottom:4px;">Inbox</div>
+  <div style="font-size:13px;color:var(--color-text-secondary);margin-bottom:1.5rem;">Emails you forward to your CoffeeChatMaxx address appear here.</div>
+  ${S.pending.length===0
+    ?`<div style="${card}padding:3rem;text-align:center;"><i class="ti ti-inbox" aria-hidden="true" style="font-size:28px;display:block;margin-bottom:10px;color:var(--color-text-tertiary);"></i><div style="font-size:13px;font-weight:500;color:var(--color-text-primary);margin-bottom:4px;">No pending emails</div><div style="font-size:12px;color:var(--color-text-secondary);">Forward a recruiting email to <span style="font-family:var(--font-mono);background:var(--color-background-secondary);padding:1px 6px;border-radius:4px;">you@coffeechatmaxx.app</span> and it'll appear here.</div></div>`
+    :`<div style="font-size:11px;color:var(--color-text-tertiary);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:8px;">${S.pending.length} pending review</div>
+    <div style="display:flex;flex-direction:column;gap:10px;">
+      ${S.pending.map(item=>{const firm=S.firms.find(f=>f.id===item.firmId);const p=firm?pal(firm):PALETTES[0];const fname=firm?firm.name:(item.firmName||'Unknown firm');return`<div style="${card}border-left:3px solid ${p.dot};border-top-left-radius:0;border-bottom-left-radius:0;"><div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;"><div style="flex:1;"><div style="display:flex;align-items:center;gap:6px;margin-bottom:6px;"><span style="font-size:10px;font-weight:500;background:${p.bg};color:${p.text};padding:2px 8px;border-radius:20px;">${fname}</span><span style="font-size:10px;color:var(--color-text-tertiary);">${item.kind==='chat'?'Coffee Chat':'Event'}</span>${item.isNewFirm?`<span style="font-size:10px;background:#FAEEDA;color:#633806;padding:2px 8px;border-radius:20px;">New firm</span>`:''}</div><div style="font-size:14px;font-weight:500;color:var(--color-text-primary);margin-bottom:2px;">${item.name||'—'}</div>${item.contactTitle?`<div style="font-size:12px;color:var(--color-text-secondary);">${item.contactTitle}</div>`:''}<div style="font-size:12px;color:var(--color-text-secondary);margin-top:5px;"><i class="ti ti-calendar" aria-hidden="true" style="font-size:13px;vertical-align:-2px;margin-right:3px;"></i>${item.date?fdate(item.date):'Date not found'}</div></div><div style="display:flex;flex-direction:column;gap:6px;"><button onclick="confirmPending('${item.id}')" style="font-size:12px;padding:5px 12px;cursor:pointer;background:${TEAL};color:white;border:none;border-radius:var(--border-radius-md);white-space:nowrap;">Add to tracker</button><button onclick="dismissPending('${item.id}')" style="font-size:12px;padding:5px 12px;cursor:pointer;white-space:nowrap;">Dismiss</button></div></div></div>`;}).join('')}
+    </div>`}
+</div>`;
+}
+
+function renderFirmHub(firmId){
+  const firm=S.firms.find(f=>f.id===firmId);
+  if(!firm)return`<div style="padding:2rem;color:var(--color-text-secondary);">Select a firm from the sidebar.</div>`;
+  if(S.firmId!==firmId){S.firmId=firmId;S.tab='chats';S.addEntry=null;}
+  const p=pal(firm);
+  const evts=S.events.filter(e=>e.firmId===firmId&&e.kind==='event');
+  const chats=S.events.filter(e=>e.firmId===firmId&&e.kind==='chat');
+  const tb=(tab,label,count)=>`<button onclick="setTab('${tab}')" style="font-size:13px;padding:8px 16px;cursor:pointer;background:none;border:none;border-bottom:2px solid ${S.tab===tab?TEAL:'transparent'};color:${S.tab===tab?'var(--color-text-primary)':'var(--color-text-secondary)'};font-weight:${S.tab===tab?'500':'400'};">${label} <span style="font-size:11px;color:var(--color-text-tertiary);">(${count})</span></button>`;
+  return`<div><div style="padding:1.5rem 1.5rem 0;border-bottom:0.5px solid var(--color-border-tertiary);"><div style="display:flex;align-items:center;gap:10px;margin-bottom:1rem;"><div style="width:32px;height:32px;border-radius:8px;background:${p.bg};color:${p.text};display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:500;">${firm.name.charAt(0)}</div><span style="font-size:18px;font-weight:500;color:var(--color-text-primary);">${firm.name}</span></div><div>${tb('chats','Coffee Chats',chats.length)}${tb('events','Events',evts.length)}</div></div><div style="padding:1.25rem 1.5rem;">${S.tab==='chats'?renderList(chats,firmId,p,'chat'):renderList(evts,firmId,p,'event')}</div></div>`;
+}
+
+function renderList(items,firmId,p,kind){
+  const sorted=[...items].sort((a,b)=>new Date(b.date||'0')-new Date(a.date||'0'));
+  const isChat=kind==='chat';const label=isChat?'coffee chat':'event';
+  return`<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;"><span style="font-size:13px;color:var(--color-text-secondary);">${items.length} ${label}${items.length!==1?'s':''}</span><button onclick="showAddEntry('${firmId}','${kind}')" style="font-size:12px;padding:6px 12px;cursor:pointer;display:flex;align-items:center;gap:4px;"><i class="ti ti-plus" aria-hidden="true"></i> Add ${label}</button></div>
+  ${S.addEntry&&S.addEntry.firmId===firmId&&S.addEntry.kind===kind?addEntryForm(firmId,kind):''}
+  ${sorted.length===0?`<div style="text-align:center;padding:2rem;color:var(--color-text-secondary);font-size:13px;">No ${label}s yet.</div>`:
+  sorted.map(ev=>`<div onclick="goDetail(${ev.id})" style="${card}margin-bottom:8px;display:flex;align-items:center;gap:10px;cursor:pointer;padding:12px 1rem;" onmouseover="this.style.background='var(--color-background-secondary)'" onmouseout="this.style.background='var(--color-background-primary)'">
+    ${isChat?`<div style="width:34px;height:34px;border-radius:50%;background:${p.bg};color:${p.text};display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:500;flex-shrink:0;">${ev.name.charAt(0)}</div>`:''}
+    <div style="flex:1;min-width:0;"><div style="font-size:13px;font-weight:500;color:var(--color-text-primary);">${ev.name}</div><div style="font-size:12px;color:var(--color-text-secondary);margin-top:1px;">${isChat?[ev.contactTitle,fdate(ev.date)].filter(Boolean).join(' · '):fdate(ev.date)}</div></div>
+    ${badge(ev.status)}<i class="ti ti-chevron-right" aria-hidden="true" style="font-size:15px;color:var(--color-text-tertiary);flex-shrink:0;"></i>
+  </div>`).join('')}`;
+}
+
+function addEntryForm(firmId,kind){
+  const isChat=kind==='chat';
+  return`<div style="${card}border-left:3px solid ${TEAL};border-top-left-radius:0;border-bottom-left-radius:0;margin-bottom:12px;">
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;">
+    <div style="grid-column:1/-1;"><label style="font-size:11px;color:var(--color-text-secondary);display:block;margin-bottom:3px;">${isChat?'Contact name':'Event name'} *</label><input type="text" id="ae-name" placeholder="${isChat?'Full name':'Event name'}" style="width:100%;font-size:13px;"/></div>
+    ${isChat?`<div><label style="font-size:11px;color:var(--color-text-secondary);display:block;margin-bottom:3px;">Role / title</label><input type="text" id="ae-title" placeholder="Associate" style="width:100%;font-size:13px;"/></div><div><label style="font-size:11px;color:var(--color-text-secondary);display:block;margin-bottom:3px;">Email</label><input type="email" id="ae-email" placeholder="name@firm.com" style="width:100%;font-size:13px;"/></div>`:''}
+    <div><label style="font-size:11px;color:var(--color-text-secondary);display:block;margin-bottom:3px;">Date</label><input type="date" id="ae-date" style="width:100%;font-size:13px;"/></div>
+    <div><label style="font-size:11px;color:var(--color-text-secondary);display:block;margin-bottom:3px;">Meeting link</label><input type="url" id="ae-link" placeholder="Zoom / Teams URL" style="width:100%;font-size:13px;"/></div>
+  </div>
+  <div style="display:flex;justify-content:flex-end;gap:8px;"><button onclick="S.addEntry=null;remain()" style="font-size:12px;padding:5px 12px;cursor:pointer;">Cancel</button><button onclick="submitEntry()" style="font-size:12px;padding:5px 12px;cursor:pointer;background:${TEAL};color:white;border:none;border-radius:var(--border-radius-md);">Add</button></div>
+</div>`;
+}
+
+function renderDetail(id){
+  const ev=S.events.find(e=>e.id===id);
+  if(!ev)return`<div style="padding:2rem;">Not found.</div>`;
+  const firm=S.firms.find(f=>f.id===ev.firmId);
+  const p=firm?pal(firm):PALETTES[0];
+  return ev.kind==='chat'?renderChatDetail(ev,p):renderEventDetail(ev,p);
+}
+
+function renderEventDetail(ev,p){
+  return`<div style="padding:1.5rem;max-width:600px;">
+  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:1.25rem;">
+    <button onclick="goBack()" style="display:flex;align-items:center;gap:5px;font-size:12px;color:var(--color-text-secondary);cursor:pointer;background:none;border:none;padding:0;"><i class="ti ti-arrow-left" aria-hidden="true" style="font-size:14px;"></i> Back to events</button>
+    <span id="as-ind" style="font-size:11px;color:var(--color-text-tertiary);"></span>
+  </div>
+  <div style="${card}">
+    <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;">
+      <div style="flex:1;min-width:0;">
+        <div style="font-size:16px;font-weight:500;color:var(--color-text-primary);margin-bottom:8px;">${ev.name}</div>
+        <div style="display:flex;align-items:center;gap:6px;">
+          <label style="font-size:11px;color:var(--color-text-secondary);">Date</label>
+          <input type="date" value="${ev.date||''}" onchange="updateDate(${ev.id},this.value)" style="font-size:12px;padding:3px 6px;border:0.5px solid var(--color-border-secondary);border-radius:var(--border-radius-md);background:var(--color-background-secondary);color:var(--color-text-primary);"/>
+        </div>
+      </div>
+      ${badge(ev.status)}
+    </div>
+  </div>
+  <div style="${card}"><span style="${seclabel}">Notes</span><textarea id="n-detail" rows="8" placeholder="Notes, key takeaways, presenters..." oninput="autoSave()" style="width:100%;font-size:13px;resize:vertical;line-height:1.6;">${ev.notes}</textarea></div>
+  <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+    <div style="display:flex;gap:5px;">${STATUSES.map(s=>{const si=STATUS[s];return`<button onclick="setSt(${ev.id},'${s}')" style="font-size:11px;padding:4px 10px;cursor:pointer;${ev.status===s?`background:${si.bg};color:${si.color};border-color:${si.color}55;`:''}">${si.label}</button>`;}).join('')}</div>
+    <button onclick="delDetail(${ev.id})" style="font-size:12px;padding:5px 10px;cursor:pointer;"><i class="ti ti-trash" aria-hidden="true"></i></button>
+  </div>
+</div>`;
+}
+
+function renderChatDetail(ev,p){
+  const hasSummary=!!(ev.summary&&ev.summary.trim());
+  const hasTYEmail=!!(ev.thankYouEmailBody&&ev.thankYouEmailBody.trim());
+  const hasTYLI=!!(ev.thankYouLinkedIn&&ev.thankYouLinkedIn.trim());
+  return`<div style="padding:1.5rem;max-width:600px;">
+  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:1.25rem;">
+    <button onclick="goBack()" style="display:flex;align-items:center;gap:5px;font-size:12px;color:var(--color-text-secondary);cursor:pointer;background:none;border:none;padding:0;"><i class="ti ti-arrow-left" aria-hidden="true" style="font-size:14px;"></i> Back to coffee chats</button>
+    <span id="as-ind" style="font-size:11px;color:var(--color-text-tertiary);"></span>
+  </div>
+
+  <!-- Meta -->
+  <div style="${card}">
+    <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:1rem;">
+      <div style="display:flex;align-items:center;gap:10px;">
+        <div style="width:40px;height:40px;border-radius:50%;background:${p.bg};color:${p.text};display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:500;flex-shrink:0;">${ev.name.charAt(0)}</div>
+        <div>
+          <div style="font-size:16px;font-weight:500;color:var(--color-text-primary);">${ev.name}</div>
+          <div style="font-size:12px;color:var(--color-text-secondary);margin-top:2px;">${ev.contactTitle||''}</div>
+        </div>
+      </div>
+      ${badge(ev.status)}
+    </div>
+    <div style="display:flex;align-items:center;gap:1.25rem;flex-wrap:wrap;padding-top:0.875rem;border-top:0.5px solid var(--color-border-tertiary);">
+      <div style="display:flex;align-items:center;gap:6px;">
+        <label style="font-size:11px;color:var(--color-text-secondary);">Date</label>
+        <input type="date" value="${ev.date||''}" onchange="updateDate(${ev.id},this.value)" style="font-size:12px;padding:3px 6px;border:0.5px solid var(--color-border-secondary);border-radius:var(--border-radius-md);background:var(--color-background-secondary);color:var(--color-text-primary);"/>
+      </div>
+      <label style="display:flex;align-items:center;gap:5px;font-size:12px;color:var(--color-text-secondary);cursor:pointer;"><input type="checkbox" ${ev.homeworkDone?'checked':''} onchange="toggleHW(${ev.id})"/> Prep done</label>
+      <label style="display:flex;align-items:center;gap:5px;font-size:12px;color:var(--color-text-secondary);cursor:pointer;"><input type="checkbox" ${ev.thankYouSent?'checked':''} onchange="toggleTYSent(${ev.id})"/> Thank-you sent</label>
+      ${ev.email?`<span style="font-size:12px;color:var(--color-text-secondary);"><i class="ti ti-mail" aria-hidden="true" style="font-size:13px;vertical-align:-2px;margin-right:3px;"></i>${ev.email}</span>`:''}
+      ${ev.link?`<a href="${ev.link}" target="_blank" style="font-size:12px;color:${TEAL};display:flex;align-items:center;gap:3px;"><i class="ti ti-video" aria-hidden="true"></i> Join</a>`:''}
+    </div>
+  </div>
+
+  <!-- Notes -->
+  <div style="${card}"><span style="${seclabel}">Notes</span><textarea id="n-detail" rows="5" placeholder="Your own notes, observations, things to follow up on..." oninput="autoSave()" style="width:100%;font-size:13px;resize:vertical;line-height:1.6;">${ev.notes}</textarea></div>
+
+  <!-- Transcript -->
+  <div style="${card}">
+    <span style="${seclabel}">Transcript</span>
+    <textarea id="tr-inp" rows="5" placeholder="Paste your meeting transcript here..." oninput="autoSave()" style="width:100%;font-size:13px;resize:vertical;line-height:1.5;margin-bottom:8px;">${ev.transcript||''}</textarea>
+    <div style="display:flex;align-items:center;gap:8px;">
+      <button onclick="doSummarize(${ev.id})" id="sum-btn" style="font-size:12px;padding:5px 12px;cursor:pointer;display:flex;align-items:center;gap:4px;"><i class="ti ti-sparkles" aria-hidden="true"></i> Summarize</button>
+      <span id="sum-status" style="font-size:12px;color:var(--color-text-secondary);"></span>
+    </div>
+    ${hasSummary?`<div style="border-top:0.5px solid var(--color-border-tertiary);margin-top:1rem;padding-top:1rem;"><span style="${seclabel}">Summary</span><textarea id="sm-inp" rows="6" oninput="autoSave()" style="width:100%;font-size:13px;resize:vertical;line-height:1.6;">${ev.summary}</textarea></div>`:''}
+  </div>
+
+  <!-- Thank-you -->
+  <div style="${card}">
+    <span style="${seclabel}">Generate thank-you note</span>
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:${hasTYEmail||hasTYLI?'1rem':'0'};">
+      <button onclick="genThankYou(${ev.id},'email')" id="ty-email-btn" style="font-size:12px;padding:6px 12px;cursor:pointer;display:flex;align-items:center;gap:4px;"><i class="ti ti-mail" aria-hidden="true"></i> Draft email</button>
+      <button onclick="genThankYou(${ev.id},'linkedin')" id="ty-li-btn" style="font-size:12px;padding:6px 12px;cursor:pointer;display:flex;align-items:center;gap:4px;"><i class="ti ti-message" aria-hidden="true"></i> Draft LinkedIn</button>
+      <span id="ty-status" style="font-size:12px;color:var(--color-text-secondary);"></span>
+    </div>
+    ${hasTYEmail?`<div style="margin-bottom:${hasTYLI?'1rem':'0'};">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;"><span style="font-size:11px;color:var(--color-text-secondary);font-weight:500;">Email draft</span><button onclick="copyEmail()" style="font-size:11px;padding:3px 10px;cursor:pointer;display:flex;align-items:center;gap:3px;"><i class="ti ti-copy" aria-hidden="true" style="font-size:12px;"></i> Copy</button></div>
+      <div style="margin-bottom:6px;"><label style="font-size:11px;color:var(--color-text-secondary);display:block;margin-bottom:3px;">Subject</label><input type="text" id="ty-email-subj" value="${(ev.thankYouEmailSubject||'').replace(/"/g,'&quot;')}" oninput="autoSave()" style="width:100%;font-size:13px;"/></div>
+      <label style="font-size:11px;color:var(--color-text-secondary);display:block;margin-bottom:3px;">Body</label>
+      <textarea id="ty-email-body" rows="5" oninput="autoSave()" style="width:100%;font-size:12px;resize:vertical;line-height:1.6;">${ev.thankYouEmailBody||''}</textarea>
+    </div>`:''}
+    ${hasTYLI?`<div>
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;"><span style="font-size:11px;color:var(--color-text-secondary);font-weight:500;">LinkedIn message</span><button onclick="copyText('ty-li-out')" style="font-size:11px;padding:3px 10px;cursor:pointer;display:flex;align-items:center;gap:3px;"><i class="ti ti-copy" aria-hidden="true" style="font-size:12px;"></i> Copy</button></div>
+      <textarea id="ty-li-out" rows="4" oninput="autoSave()" style="width:100%;font-size:12px;resize:vertical;line-height:1.6;">${ev.thankYouLinkedIn}</textarea>
+    </div>`:''}
+  </div>
+
+  <!-- Status + delete -->
+  <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+    <div style="display:flex;gap:5px;">${STATUSES.map(s=>{const si=STATUS[s];return`<button onclick="setSt(${ev.id},'${s}')" style="font-size:11px;padding:4px 10px;cursor:pointer;${ev.status===s?`background:${si.bg};color:${si.color};border-color:${si.color}55;`:''}">${si.label}</button>`;}).join('')}</div>
+    <button onclick="delDetail(${ev.id})" style="font-size:12px;padding:5px 10px;cursor:pointer;"><i class="ti ti-trash" aria-hidden="true"></i></button>
+  </div>
+</div>`;
+}
+
+function goView(v){syncDetail();S.view=v;S.detailId=null;S.addEntry=null;rerender();}
+function goFirm(id){syncDetail();S.view=id;S.firmId=id;S.detailId=null;S.addEntry=null;rerender();}
+function goDetail(id){syncDetail();S.detailId=id;remain();}
+function goBack(){syncDetail();S.detailId=null;remain();}
+function setTab(t){syncDetail();S.tab=t;S.addEntry=null;remain();}
+function setSt(id,st){syncDetail();const e=S.events.find(x=>x.id===id);if(e)e.status=st;remain();}
+function toggleHW(id){const e=S.events.find(x=>x.id===id);if(e)e.homeworkDone=!e.homeworkDone;}
+function toggleTYSent(id){const e=S.events.find(x=>x.id===id);if(e)e.thankYouSent=!e.thankYouSent;}
+function delDetail(id){syncDetail();S.events=S.events.filter(e=>e.id!==id);S.detailId=null;remain();}
+function updateDate(id,val){const e=S.events.find(x=>x.id===id);if(e)e.date=val;saveInd();}
+function showAddEntry(firmId,kind){S.addEntry=(S.addEntry&&S.addEntry.firmId===firmId&&S.addEntry.kind===kind)?null:{firmId,kind};remain();}
+function submitEntry(){
+  if(!S.addEntry)return;
+  const name=document.getElementById('ae-name')?.value.trim();if(!name)return;
+  const newEv=mkEvent({id:nid(),firmId:S.addEntry.firmId,kind:S.addEntry.kind,name,
+    date:document.getElementById('ae-date')?.value||'',
+    contactTitle:document.getElementById('ae-title')?.value?.trim()||'',
+    email:document.getElementById('ae-email')?.value?.trim()||'',
+    link:document.getElementById('ae-link')?.value?.trim()||''});
+  S.events.push(newEv);S.addEntry=null;S.detailId=newEv.id;remain();
+}
+function addFirmDo(){
+  const i=document.getElementById('af-inp');if(!i||!i.value.trim())return;
+  const name=i.value.trim(),id=fid(name);
+  if(!S.firms.find(f=>f.id===id))S.firms.push({id,name,colorIdx:S.firms.length});
+  S.showAddFirm=false;S.view=id;S.firmId=id;S.tab='chats';S.detailId=null;rerender();
+}
+function confirmPending(pid){
+  const item=S.pending.find(p=>p.id===pid);if(!item)return;
+  if(!S.firms.find(f=>f.id===item.firmId))S.firms.push({id:item.firmId,name:item.firmName||item.firmId,colorIdx:S.firms.length});
+  S.events.push(mkEvent({id:nid(),firmId:item.firmId,kind:item.kind,name:item.name||'Untitled',
+    contactTitle:item.contactTitle||'',email:item.email||'',date:item.date||'',link:item.link||''}));
+  S.pending=S.pending.filter(p=>p.id!==pid);rerender();
+}
+function dismissPending(pid){S.pending=S.pending.filter(p=>p.id!==pid);remain();}
+
+function copyText(elId){
+  const el=document.getElementById(elId);if(!el)return;
+  navigator.clipboard.writeText(el.value).catch(()=>{});
+  const btn=document.querySelector(`[onclick="copyText('${elId}')"]`);
+  if(btn){const o=btn.innerHTML;btn.innerHTML='<i class="ti ti-check" aria-hidden="true" style="font-size:12px;"></i> Copied';setTimeout(()=>{if(btn)btn.innerHTML=o;},1500);}
+}
+function copyEmail(){
+  const subj=document.getElementById('ty-email-subj')?.value||'';
+  const body=document.getElementById('ty-email-body')?.value||'';
+  navigator.clipboard.writeText(`Subject: ${subj}\n\n${body}`).catch(()=>{});
+  const btn=document.querySelector('[onclick="copyEmail()"]');
+  if(btn){const o=btn.innerHTML;btn.innerHTML='<i class="ti ti-check" aria-hidden="true" style="font-size:12px;"></i> Copied';setTimeout(()=>{if(btn)btn.innerHTML=o;},1500);}
+}
+
+async function doSummarize(id){
+  const trEl=document.getElementById('tr-inp');
+  const ev=S.events.find(e=>e.id===id);
+  if(!trEl||!ev||!trEl.value.trim())return;
+  ev.transcript=trEl.value;
+  const btn=document.getElementById('sum-btn');const st=document.getElementById('sum-status');
+  if(btn){btn.disabled=true;btn.innerHTML='<i class="ti ti-loader" aria-hidden="true"></i> Summarizing...';}
+  try{
+    const res=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({model:'claude-sonnet-4-6',max_tokens:800,messages:[{role:'user',content:`Summarize this MBA consulting coffee chat transcript into concise structured notes. Include only sections where there is content: About [Person], Career background, Why consulting, Firm culture & practice areas, Advice given, Key takeaways, Follow-up action items. Use bullet points.\n\nTranscript:\n${ev.transcript}`}]})});
+    const data=await res.json();ev.summary=data.content[0].text;remain();
+  }catch(err){if(st)st.textContent='Error — try again';if(btn){btn.disabled=false;btn.innerHTML='<i class="ti ti-sparkles" aria-hidden="true"></i> Summarize';}}
+}
+
+async function genThankYou(id,type){
+  syncDetail();
+  const ev=S.events.find(e=>e.id===id);if(!ev)return;
+  const st=document.getElementById('ty-status');
+  const btn=document.getElementById(type==='email'?'ty-email-btn':'ty-li-btn');
+  if(btn){btn.disabled=true;btn.textContent='Generating...';}
+  if(st)st.textContent='';
+  const context=[ev.summary?`Summary:\n${ev.summary}`:'',ev.notes?`Notes:\n${ev.notes}`:'',!ev.summary&&ev.transcript?`Transcript:\n${ev.transcript.substring(0,2000)}`:''].filter(Boolean).join('\n\n')||'No context yet.';
+  const prompt=type==='email'
+    ?`Write a thank-you email to ${ev.name}${ev.contactTitle?` (${ev.contactTitle})`:''} after an MBA recruiting coffee chat. Keep it short (3-4 sentences), warm, and genuine. Mention 1-2 specific things from the conversation if meaningful. Do not use "I hope this email finds you well" or similar generic openers. Sign off as [Your name].\n\nReturn ONLY valid JSON with two keys: "subject" (the email subject line) and "body" (the email body text, without the subject line).\n\nContext:\n${context}`
+    :`Write a LinkedIn thank-you message to ${ev.name} after an MBA consulting recruiting coffee chat. 2-3 sentences, casual, warm, genuine. Mention one specific thing from the conversation if meaningful. No subject line. Sign off as [Your name]. No generic openers.\n\nContext:\n${context}`;
+  try{
+    const res=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({model:'claude-sonnet-4-6',max_tokens:400,messages:[{role:'user',content:prompt}]})});
+    const data=await res.json();const text=data.content[0].text.trim();
+    if(type==='email'){
+      try{const parsed=JSON.parse(text.replace(/```json|```/g,'').trim());ev.thankYouEmailSubject=parsed.subject||'';ev.thankYouEmailBody=parsed.body||text;}
+      catch{ev.thankYouEmailSubject='';ev.thankYouEmailBody=text;}
+    } else {ev.thankYouLinkedIn=text;}
+    remain();
+  }catch(err){if(st)st.textContent='Error — try again';if(btn){btn.disabled=false;}remain();}
+}
+
+render();
+</script>
